@@ -71,6 +71,9 @@ project/
   src/
     _head.html         <head> markup (fonts, icons, xlsx CDN) up to <style>
     _body_markup.html  <body> markup with NO <script> blocks (build injects them)
+    pwa/               v10.8 home-screen app: sw.js (offline cache, build hash stamped
+                         by build.js), manifest.webmanifest, icon-180/512.png — copied
+                         next to dist/index.html and the repo-root index.html
     styles/main.css    all CSS (dual light/dark theme) — the authoritative design system
     styles/tailwind.css Tailwind v4 entry (utilities + theme only, NO Preflight);
                          build.js compiles it via @tailwindcss/cli and inlines the
@@ -415,6 +418,13 @@ being hoisted into the shared global scope, so:
   ΔC 0.010 per wye (needs 3 more spares); 8 spares → all out, ΔC 0.002 (Cases 15–16).
 - Quick Mode = auto-pick the fewest swaps that passes the threshold (else the knee /
   lowest I_no). The 2 / 4 / 6 cards are explicit fixed-budget options.
+
+- **v10.8 — offline Add to Home Screen.** Without a service worker the iPhone icon was only a
+  bookmark ("iPhone ไม่ได้เชื่อมต่ออินเทอร์เน็ต" offline). Now: `<link rel="manifest">` +
+  apple-touch-icon in `_head.html`; `app.js` registers `sw.js` on http(s) only (file:// from
+  the Files app needs none). sw.js: page = network-first (4 s) → cached copy; everything else
+  (Google fonts, Font Awesome, SheetJS) cache-first + stored. The phone must open the app ONCE
+  online after each deploy to pick up the new build. Verified: server stopped → app still loads.
 
 ## Excel export (template-based, `exporter.js`)
 

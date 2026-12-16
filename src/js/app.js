@@ -698,6 +698,12 @@ function switchCalcView(name){
   if(name==='results') switchTab('quick');
 }
 
+// v10.8 — offline home-screen app: register the service worker (http/https only;
+// opening the file from the Files app = file:// has no service worker and needs none)
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
 async function handleExport(){
   if(!lastCalcData){alert('กรุณาคำนวณก่อน');return;}
   try {

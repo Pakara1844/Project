@@ -109,6 +109,16 @@ function build() {
   // a deploy is just: npm run build → git commit → git push (no manual copy).
   fs.writeFileSync(path.join(ROOT, 'index.html'), out);
 
+  // v10.8 — home-screen app files next to each index.html. sw.js gets a hash of
+  // this build, so a new build = new service worker = phones update when online.
+  const build = require('crypto').createHash('sha1').update(out).digest('hex').slice(0, 10);
+  const PWA = path.join(SRC, 'pwa');
+  for (const dir of [DIST, ROOT]) {
+    for (const f of ['manifest.webmanifest', 'icon-180.png', 'icon-512.png']) fs.copyFileSync(path.join(PWA, f), path.join(dir, f));
+    fs.writeFileSync(path.join(dir, 'sw.js'), read(path.join(PWA, 'sw.js')).replace(/__BUILD__/g, build));
+  }
+  console.log(`✓ Home-screen files: sw.js (build ${build}), manifest, icons`);
+
   const kb = (out.length / 1024).toFixed(1);
   console.log(`✓ Built dist/egat-cbank.html  (${kb} KB)`);
   console.log(`✓ Built dist/index.html       (copy)`);

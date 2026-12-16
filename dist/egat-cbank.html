@@ -4,6 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EGAT C-Bank Optimizer</title>
+  <!-- Home-screen app (v10.8): manifest + icon; sw.js keeps it working offline -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="C-Bank">
+  <meta name="theme-color" content="#1d4ed8">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -1423,7 +1430,7 @@ button.rk-cell { cursor:pointer; }
         <i class="fas fa-moon icon-dark"></i>
         <i class="fas fa-sun icon-light"></i>
       </button>
-      <div class="ver-badge">v10.7</div>
+      <div class="ver-badge">v10.8</div>
     </div>
   </header>
 
@@ -5657,6 +5664,12 @@ function switchCalcView(name){
   document.querySelector(`.calc-action-btn[data-view="${name}"]`).classList.add('active');
   document.getElementById('view'+name.charAt(0).toUpperCase()+name.slice(1)).classList.add('active');
   if(name==='results') switchTab('quick');
+}
+
+// v10.8 — offline home-screen app: register the service worker (http/https only;
+// opening the file from the Files app = file:// has no service worker and needs none)
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 
 async function handleExport(){
