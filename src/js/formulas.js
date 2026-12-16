@@ -177,32 +177,26 @@ function buildHBridgeFormulas(vals, m) {
   const Vph = m.Vph;
   const Vs = vals.systemKV * 1000;
 
-  const sumA = vals.legs.a.reduce((a,c)=>a+c.val,0);
-  const sumB = vals.legs.b.reduce((a,c)=>a+c.val,0);
-  const sumC_ = vals.legs.c.reduce((a,c)=>a+c.val,0);
-  const sumD = vals.legs.d.reduce((a,c)=>a+c.val,0);
-
-  const aSum = vals.legs.a.map(c=>F.uF(c.val)).join(' + ');
-  const bSum = vals.legs.b.map(c=>F.uF(c.val)).join(' + ');
-  const cSum = vals.legs.c.map(c=>F.uF(c.val)).join(' + ');
-  const dSum = vals.legs.d.map(c=>F.uF(c.val)).join(' + ');
+  // v10.7 — left string A (top) + B (bottom), right string C (top) + D (bottom);
+  // the slots of a leg are in SERIES. Leg values come from m (calcHBridgeMetrics).
+  const inv = leg => leg.map(c=>'1/'+F.uF(c.val)).join(' + ');
 
   let html = `<div class="formula-section">
     <div class="formula-title"><i class="fas fa-function"></i> การคำนวณ H-Bridge — ทีละขั้น</div>
     <div class="formula-sub">
-      H-Bridge แบ่งเฟสเป็น 4 Legs (A·B·C·D) มี CT บน H-link ระหว่าง Leg A-B และ C-D
+      กิ่งซ้าย = ขา A (บน) ต่อขา B (ล่าง), กิ่งขวา = ขา C (บน) ต่อขา D (ล่าง) · CT บน H-link ระหว่างจุดกลางสองกิ่ง
       ระบบ ${vals.systemKV} kV ความถี่ ${F_HZ} Hz
     </div>`;
 
-  // Step 1: Sum each leg
+  // Step 1: series C of each leg
   html += fStep(1,
-    'รวมค่าความจุของแต่ละ Leg',
-    'Σ C',
-    'แต่ละ Leg ตัวเก็บประจุต่อขนานกัน นำค่ามารวม',
-    eq('C<sub>A</sub> = ' + n(aSum) + ' = ' + r(F.uF(sumA)) + ' µF'),
-    eq('C<sub>B</sub> = ' + n(bSum) + ' = ' + r(F.uF(sumB)) + ' µF'),
-    eq('C<sub>C</sub> = ' + n(cSum) + ' = ' + r(F.uF(sumC_)) + ' µF'),
-    eq('C<sub>D</sub> = ' + n(dSum) + ' = ' + r(F.uF(sumD)) + ' µF')
+    'ความจุอนุกรมของแต่ละขา',
+    '1/C = Σ 1/Cᵢ',
+    'ช่องในขาเดียวกันต่ออนุกรม (ช่องที่ต่อขนาน 2 ลูกใช้ค่ารวมของช่องนั้น)',
+    eq('1/C<sub>A</sub> = ' + n(inv(vals.legs.a)) + ' → C<sub>A</sub> = ' + r(m.CA_uF.toFixed(4)) + ' µF'),
+    eq('1/C<sub>B</sub> = ' + n(inv(vals.legs.b)) + ' → C<sub>B</sub> = ' + r(m.CB_uF.toFixed(4)) + ' µF'),
+    eq('1/C<sub>C</sub> = ' + n(inv(vals.legs.c)) + ' → C<sub>C</sub> = ' + r(m.CC_uF.toFixed(4)) + ' µF'),
+    eq('1/C<sub>D</sub> = ' + n(inv(vals.legs.d)) + ' → C<sub>D</sub> = ' + r(m.CD_uF.toFixed(4)) + ' µF')
   );
 
   // Step 2: Phase voltage
@@ -215,32 +209,40 @@ function buildHBridgeFormulas(vals, m) {
     final('V<sub>ph</sub> = ' + r(F.V(Vph)) + ' V')
   );
 
-  // Step 3: mid-point voltages (open H-link) — v10.4 bridge model
-  const sAll = sumA + sumB + sumC_ + sumD;
+  // Step 3: field check A/B = C/D (sums, as on the field sheet)
   html += fStep(3,
-    'แรงดันที่จุดกลางของแต่ละ branch',
+    'เช็กสมดุลแบบหน้างาน',
+    'A/B = C/D',
+    'สะพานสมดุลเมื่อ C<sub>A</sub>/C<sub>B</sub> = C<sub>C</sub>/C<sub>D</sub> · หน้างานเทียบด้วยผลรวม ΣC (ใช้แทนกันได้เมื่อจำนวนช่องบน/ล่างของสองกิ่งเท่ากัน)',
+    eq('ΣA/ΣB = ' + n(F.uF(m.sumA)) + ' / ' + n(F.uF(m.sumB)) + ' = ' + r(m.sumRatioL.toFixed(4)) +
+       ', &nbsp; ΣC/ΣD = ' + n(F.uF(m.sumC)) + ' / ' + n(F.uF(m.sumD)) + ' = ' + r(m.sumRatioR.toFixed(4))),
+    final('|A/B − C/D| = ' + r(Math.abs(m.sumRatioL - m.sumRatioR).toFixed(4)))
+  );
+  // Step 4: mid-point voltages (open H-link)
+  html += fStep(4,
+    'แรงดันที่จุดกลางของแต่ละกิ่ง',
     'Voltage divider',
-    'กิ่งซ้าย A (บน) ต่อ C (ล่าง), กิ่งขวา B (บน) ต่อ D (ล่าง) — CT วัดความต่างของจุดกลางสองกิ่ง',
-    sym('V<sub>x,L</sub> = V<sub>ph</sub> · C<sub>A</sub> / (C<sub>A</sub> + C<sub>C</sub>), &nbsp; V<sub>x,R</sub> = V<sub>ph</sub> · C<sub>B</sub> / (C<sub>B</sub> + C<sub>D</sub>)'),
+    'ถ้าไม่มี CT จุดกลางสองกิ่งจะต่างกันเท่านี้',
+    sym('V<sub>x,L</sub> = V<sub>ph</sub> · C<sub>A</sub> / (C<sub>A</sub> + C<sub>B</sub>), &nbsp; V<sub>x,R</sub> = V<sub>ph</sub> · C<sub>C</sub> / (C<sub>C</sub> + C<sub>D</sub>)'),
     eq('V<sub>x,L</sub> = ' + r(F.V(m.VxL)) + ' V, &nbsp; V<sub>x,R</sub> = ' + r(F.V(m.VxR)) + ' V')
   );
-  // Step 4: bridge current
-  const InoCls = m.In_mA > 10 ? 'bad' : m.In_mA > 1 ? 'warn' : 'good';
-  html += fStep(4,
+  // Step 5: bridge current
+  const sAll = m.CA_uF + m.CB_uF + m.CC_uF + m.CD_uF;
+  html += fStep(5,
     'กระแส Bridge ไม่สมดุล (CT บน H-link)',
     '60P',
-    'CT ต่อจุดกลางสองกิ่งเข้าหากัน กระแสจะเป็นศูนย์เมื่อ C<sub>A</sub>/C<sub>C</sub> = C<sub>B</sub>/C<sub>D</sub> (สะพานสมดุล)',
+    'CT ต่อจุดกลางสองกิ่งเข้าหากัน กระแสเป็นศูนย์เมื่อ C<sub>A</sub>·C<sub>D</sub> = C<sub>B</sub>·C<sub>C</sub>',
     sym('I<sub>n</sub> = ω · V<sub>ph</sub> · |C<sub>A</sub>·C<sub>D</sub> − C<sub>B</sub>·C<sub>C</sub>| / (C<sub>A</sub> + C<sub>B</sub> + C<sub>C</sub> + C<sub>D</sub>)'),
     eq('I<sub>n</sub> = ' + n(PI2F_F.toFixed(4)) + ' ' + op('×') + ' ' + n(F.V(Vph)) + ' ' + op('×') + ' |' +
-       n(F.uF(sumA)) + '·' + n(F.uF(sumD)) + ' − ' + n(F.uF(sumB)) + '·' + n(F.uF(sumC_)) + '| ×10⁻⁶ / ' + n(F.uF(sAll))),
+       n(m.CA_uF.toFixed(4)) + '·' + n(m.CD_uF.toFixed(4)) + ' − ' + n(m.CB_uF.toFixed(4)) + '·' + n(m.CC_uF.toFixed(4)) + '| ×10⁻⁶ / ' + n(sAll.toFixed(4))),
     final('I<sub>n</sub> = ' + r(F.mA(m.In_mA)) + ' mA')
   );
-  // Step 5: Q
-  html += fStep(5,
+  // Step 6: Q
+  html += fStep(6,
     'พลังงานรีแอคทีฟรวม (Q)',
     'Q = V²·ωC_eq',
-    'เมื่อ CT ต่อจุดกลางเข้าหากัน วงจรเท่ากับ (A∥B) อนุกรมกับ (C∥D)',
-    sym('C<sub>eq</sub> = (C<sub>A</sub>+C<sub>B</sub>)(C<sub>C</sub>+C<sub>D</sub>) / ΣC, &nbsp; Q = V<sub>ph</sub>² · ω · C<sub>eq</sub>'),
+    'เมื่อ CT ต่อจุดกลางเข้าหากัน วงจรเท่ากับ (A∥C) อนุกรมกับ (B∥D)',
+    sym('C<sub>eq</sub> = (C<sub>A</sub>+C<sub>C</sub>)(C<sub>B</sub>+C<sub>D</sub>) / ΣC, &nbsp; Q = V<sub>ph</sub>² · ω · C<sub>eq</sub>'),
     eq('C<sub>eq</sub> = ' + n(F.uF(m.Ceq_uF)) + ' µF'),
     final('Q = ' + r(F.Mvar(m.Qt)) + ' Mvar')
   );

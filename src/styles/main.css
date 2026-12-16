@@ -414,6 +414,7 @@ body {
 .system .tc-head { color:var(--blue); }
 .tc-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px dashed var(--border); }
 .tc-row:last-child { border-bottom:none; }
+.tc-row[hidden] { display:none; }
 .tc-lbl { font-size:0.85rem; color:var(--txt2); font-weight:500; }
 .tc-val { font-family:var(--mono); font-size:0.95rem; font-weight:700; color:var(--txt); }
 .tc-row.tc-warn .tc-val { color:var(--amber); }

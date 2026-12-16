@@ -22,10 +22,11 @@ function buildEngPanelFull(title,m,topology){
   if(topology==='h-bridge'){
     const c=m.In_mA>10?'bad':m.In_mA>1?'warn':'good';
     items=[
-      {l:'Σ C Left (A+C)',v:F2.uF(m.CA_top_uF+m.CA_bot_uF),u:'µF',c:'hi-blue',vc:'hi'},
-      {l:'Σ C Right (B+D)',v:F2.uF(m.CB_top_uF+m.CB_bot_uF),u:'µF',c:'hi-amber',vc:'warn'},
-      {l:'V จุดกลาง ซ้าย (A/C)',v:F2.V(m.VxL),u:'V',c:'hi-blue',vc:''},
-      {l:'V จุดกลาง ขวา (B/D)',v:F2.V(m.VxR),u:'V',c:'hi-amber',vc:''},
+      {l:'ΣA / ΣB (กิ่งซ้าย)',v:F2.uF(m.sumA)+' / '+F2.uF(m.sumB)+' = '+m.sumRatioL.toFixed(4),u:'',c:'hi-blue',vc:'hi'},
+      {l:'ΣC / ΣD (กิ่งขวา)',v:F2.uF(m.sumC)+' / '+F2.uF(m.sumD)+' = '+m.sumRatioR.toFixed(4),u:'',c:'hi-amber',vc:'warn'},
+      {l:'|A/B − C/D|',v:Math.abs(m.sumRatioL-m.sumRatioR).toFixed(4),u:'',c:'hi-blue',vc:''},
+      {l:'V จุดกลาง ซ้าย (A/B)',v:F2.V(m.VxL),u:'V',c:'hi-blue',vc:''},
+      {l:'V จุดกลาง ขวา (C/D)',v:F2.V(m.VxR),u:'V',c:'hi-amber',vc:''},
       {l:'I_bridge (60P)',v:F2.mA(m.In_mA),u:'mA',c:'hi-red',vc:c},
       {l:'Q รวม',v:F2.Mvar(m.Qt),u:'Mvar',c:'hi-green',vc:'good'},
     ];
@@ -81,6 +82,7 @@ function buildSolEng(m,topology){
   if(topology==='h-bridge'){
     const c=m.In_mA>10?'bad':m.In_mA>1?'warn':'good';
     items=[
+      {l:'|A/B − C/D|',v:Math.abs((m.sumRatioL||0)-(m.sumRatioR||0)).toFixed(4),u:'',c:'hi-blue',vc:''},
       {l:'ΔV จุดกลาง ซ้าย−ขวา',v:F2.V(Math.abs((m.VxL||0)-(m.VxR||0))),u:'V',c:'hi-blue',vc:''},
       {l:'I_bridge (60P)',v:F2.mA(m.In_mA),u:'mA',c:'hi-amber',vc:c},
       {l:'Q รวม',v:F2.Mvar(m.Qt),u:'Mvar',c:'hi-green',vc:'good'},
@@ -134,9 +136,19 @@ function renderResults(vals,result){
   const baseDiff=Math.abs(sumY1-sumY2);
 
   const lblBase = document.getElementById('lblBase'), vnoRow = document.getElementById('rowVnoBefore');
-  if (topology==='h-bridge' || !engBefore || !engBefore.perPhase) {
-    document.getElementById('lblSide1').textContent=topology==='h-bridge'?'Σ C Left (A+C)':'Σ C (Y1)';
-    document.getElementById('lblSide2').textContent=topology==='h-bridge'?'Σ C Right (B+D)':'Σ C (Y2)';
+  if (topology==='h-bridge' && engBefore && engBefore.sumRatioL != null) {
+    // v10.7 — the field-sheet check A/B = C/D (ΣL − ΣR means nothing for a bridge)
+    const m = engBefore;
+    document.getElementById('lblSide1').textContent='ΣA / ΣB (กิ่งซ้าย)';
+    document.getElementById('lblSide2').textContent='ΣC / ΣD (กิ่งขวา)';
+    if (lblBase) lblBase.textContent='|A/B − C/D|';
+    document.getElementById('totalY1').textContent=m.sumA.toFixed(1)+' / '+m.sumB.toFixed(1)+' = '+m.sumRatioL.toFixed(4);
+    document.getElementById('totalY2').textContent=m.sumC.toFixed(1)+' / '+m.sumD.toFixed(1)+' = '+m.sumRatioR.toFixed(4);
+    document.getElementById('totalBase').textContent=Math.abs(m.sumRatioL-m.sumRatioR).toFixed(4);
+    if (vnoRow) vnoRow.hidden = true;
+  } else if (topology==='h-bridge' || !engBefore || !engBefore.perPhase) {
+    document.getElementById('lblSide1').textContent=topology==='h-bridge'?'Σ C ซ้าย (A+B)':'Σ C (Y1)';
+    document.getElementById('lblSide2').textContent=topology==='h-bridge'?'Σ C ขวา (C+D)':'Σ C (Y2)';
     if (lblBase) lblBase.textContent='ΔC';
     document.getElementById('totalY1').textContent=sumY1.toFixed(4)+' µF';
     document.getElementById('totalY2').textContent=sumY2.toFixed(4)+' µF';
@@ -436,11 +448,11 @@ function buildSolCard(cls,title,sw,showSteps,topology){
       </div>` : ''}
       <div class="cap-cols">
         <div class="cap-box">
-          <h4>${topology==='h-bridge'?'กิ่งซ้าย (A+C)':'ฝั่ง Y1'} หลังสับ <small>รวม ${s1.toFixed(1)} µF</small></h4>
+          <h4>${topology==='h-bridge'?'กิ่งซ้าย (A+B)':'ฝั่ง Y1'} หลังสับ <small>รวม ${s1.toFixed(1)} µF</small></h4>
           ${capList(y1Disp,topology==='h-bridge'?'left':'Y1',sw.acts)}
         </div>
         <div class="cap-box">
-          <h4>${topology==='h-bridge'?'กิ่งขวา (B+D)':'ฝั่ง Y2'} หลังสับ <small>รวม ${s2.toFixed(1)} µF</small></h4>
+          <h4>${topology==='h-bridge'?'กิ่งขวา (C+D)':'ฝั่ง Y2'} หลังสับ <small>รวม ${s2.toFixed(1)} µF</small></h4>
           ${capList(y2Disp,topology==='h-bridge'?'right':'Y2',sw.acts)}
         </div>
       </div>

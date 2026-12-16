@@ -388,6 +388,18 @@ being hoisted into the shared global scope, so:
     sits under "รายละเอียดเพิ่มเติม"; the results view is the default tab. Mobile: compact
     header and one-row wizard so the answer starts near the top. Display only — the plan
     shown/exported is still `quickResult.recommended`.
+  - **v10.7 — H-bridge math fixed (field sheet SNO-CAY?? phase B, 18/03/64).** Leg naming
+    follows the field sheet "A/B = C/D": LEFT string = A (top) + B (bottom), RIGHT = C (top) +
+    D (bottom) (v10.4–v10.6 had A+C / B+D). The slots of a leg are SERIES positions →
+    leg C = 1/Σ(1/Cᵢ) (v10.4–v10.6 summed them → ~n² too high: 452 mA instead of 4.3 mA).
+    I_bridge = ω·Vph·|C_A·C_D − C_B·C_C| / ΣC — equals a full nodal solve of every unit
+    (Case 25). `calcHBridgeMetrics` also returns the field-sheet sums/ratios (`sumRatioL` =
+    ΣA/ΣB, `sumRatioR` = ΣC/ΣD), shown in the UI and formula step 3. Payload y1 = A+B,
+    y2 = C+D. Still per phase only (3-phase neutral shift of an ungrounded wye ignored).
+    "วัดแยก" pairs on H-bridge follow the Y-Y rules (user decision): the pair = one series slot
+    (va + vb), never moved whole — `findHBridgeSwaps` only does piece-replace (spare) and
+    piece-swap (with another วัดแยก pair), each piece position once; while any pair is
+    measured separately the grouped slots are never touched (`hasScissors`). Case 26.
 - **Within-side balance (`PHASE_SPREAD_UF = 0.005 µF`) — a RANKING OBJECTIVE again
   since v9.7** (user: "บาลานซ์ A B C ของแต่ละฝั่ง", "บาลานซ์ก่อน แรงงานทีหลัง"). The
   within-wye series spread (A=B=C on Y1, A'=B'=C' on Y2, via `phaseSpreadOf()` on the

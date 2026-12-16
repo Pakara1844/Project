@@ -229,22 +229,22 @@ function buildInputArea() {
       area.innerHTML = `
         <div class="input-cols" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">
           <div class="inp-panel la">
-            <div class="panel-hd">ขา A <small>บนซ้าย</small><span class="ph-sum" id="sumA"></span></div>
+            <div class="panel-hd">ขา A <small>กิ่งซ้าย · บน</small><span class="ph-sum" id="sumA"></span></div>
             <div class="panel-ctrl"><label for="cntA">จำนวนช่อง</label><input type="number" id="cntA" value="10" min="1" max="60" class="cnt-input" onchange="rebuildPanel('A')"><label class="par-toggle"><input type="checkbox" id="parA"><span>ต่อขนาน 2 ลูก</span></label></div>
             <div id="panelA"></div>
           </div>
           <div class="inp-panel lb">
-            <div class="panel-hd">ขา B <small>บนขวา</small><span class="ph-sum" id="sumB"></span></div>
+            <div class="panel-hd">ขา B <small>กิ่งซ้าย · ล่าง</small><span class="ph-sum" id="sumB"></span></div>
             <div class="panel-ctrl"><label for="cntB">จำนวนช่อง</label><input type="number" id="cntB" value="10" min="1" max="60" class="cnt-input" onchange="rebuildPanel('B')"><label class="par-toggle"><input type="checkbox" id="parB"><span>ต่อขนาน 2 ลูก</span></label></div>
             <div id="panelB"></div>
           </div>
           <div class="inp-panel lc">
-            <div class="panel-hd">ขา C <small>ล่างซ้าย</small><span class="ph-sum" id="sumC"></span></div>
+            <div class="panel-hd">ขา C <small>กิ่งขวา · บน</small><span class="ph-sum" id="sumC"></span></div>
             <div class="panel-ctrl"><label for="cntC">จำนวนช่อง</label><input type="number" id="cntC" value="10" min="1" max="60" class="cnt-input" onchange="rebuildPanel('C')"><label class="par-toggle"><input type="checkbox" id="parC"><span>ต่อขนาน 2 ลูก</span></label></div>
             <div id="panelC"></div>
           </div>
           <div class="inp-panel ld">
-            <div class="panel-hd">ขา D <small>ล่างขวา</small><span class="ph-sum" id="sumD"></span></div>
+            <div class="panel-hd">ขา D <small>กิ่งขวา · ล่าง</small><span class="ph-sum" id="sumD"></span></div>
             <div class="panel-ctrl"><label for="cntD">จำนวนช่อง</label><input type="number" id="cntD" value="10" min="1" max="60" class="cnt-input" onchange="rebuildPanel('D')"><label class="par-toggle"><input type="checkbox" id="parD"><span>ต่อขนาน 2 ลูก</span></label></div>
             <div id="panelD"></div>
           </div>
@@ -631,7 +631,7 @@ function getInputValues(){
       legs[key] = readPanel(key, label, sep);
       if (legs[key] === null) return null;
     }
-    return { topology:'h-bridge', y1:[...legs.a,...legs.c], y2:[...legs.b,...legs.d], spare, legs, systemKV, alarmMA, capRating };
+    return { topology:'h-bridge', y1:[...legs.a,...legs.b], y2:[...legs.c,...legs.d], spare, legs, systemKV, alarmMA, capRating };
   } else {
     const sepY1 = isMeasuredSeparately('parY1');
     const sepY2 = isMeasuredSeparately('parY2');

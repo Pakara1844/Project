@@ -208,7 +208,7 @@ function exportSimple(data) {
     ['วันที่/เวลา', data.timestamp || ''],
     ['แรงดันระบบ (kV)', (data.vals && data.vals.systemKV) || ''],
     ['I_bridge ก่อน (mA)', data.engBefore ? (data.engBefore.In_mA || data.engBefore.Ino_mA_before) : ''], [''],
-    ['Left (A+C)', '', 'Right (B+D)'], ['ID', 'µF', 'ID', 'µF'],
+    ['Left (A+B)', '', 'Right (C+D)'], ['ID', 'µF', 'ID', 'µF'],
   ];
   const y1 = (data.vals && data.vals.y1) || [], y2 = (data.vals && data.vals.y2) || [];
   const mx = Math.max(y1.length, y2.length);

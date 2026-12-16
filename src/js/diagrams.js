@@ -283,9 +283,9 @@ function buildHBridgeReal() {
   }
   s += wire(leftX, lay - 10, leftX, bridgeY);
 
-  // ── LEG B (top-right) ──
+  // ── LEG C (top-right) ──
   s += frame(rightX - 50, splitY + 5, 100, nCap * (capH + 14) + 12);
-  s += `<text x="${rightX}" y="${splitY + 1}" fill="${PAL.amber}" font-size="11" text-anchor="middle" font-family="'Rajdhani',sans-serif" font-weight="700">LEG B</text>`;
+  s += `<text x="${rightX}" y="${splitY + 1}" fill="${PAL.amber}" font-size="11" text-anchor="middle" font-family="'Rajdhani',sans-serif" font-weight="700">LEG C</text>`;
   let rby = splitY + 12;
   for (let i = 0; i < nCap; i++) {
     s += wire(rightX, rby, rightX, rby + 4);
@@ -304,9 +304,9 @@ function buildHBridgeReal() {
   // CT on bridge
   s += ctReal(cx, bridgeY);
 
-  // ── LEG C (bot-left) ──
+  // ── LEG B (bot-left) ──
   s += frame(leftX - 50, bridgeY + 12, 100, nCap * (capH + 14) + 12);
-  s += `<text x="${leftX}" y="${bridgeY + 8}" fill="${PAL.blueDark}" font-size="11" text-anchor="middle" font-family="'Rajdhani',sans-serif" font-weight="700">LEG C</text>`;
+  s += `<text x="${leftX}" y="${bridgeY + 8}" fill="${PAL.blueDark}" font-size="11" text-anchor="middle" font-family="'Rajdhani',sans-serif" font-weight="700">LEG B</text>`;
   let lcy = bridgeY + 18;
   for (let i = 0; i < nCap; i++) {
     s += wire(leftX, lcy, leftX, lcy + 4);

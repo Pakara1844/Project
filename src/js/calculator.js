@@ -318,30 +318,36 @@ function calcYYMetrics(y1, y2, systemKV) {
 
 /** Engineering metrics for H-Bridge topology */
 function calcHBridgeMetrics(legA, legB, legC, legD, systemKV) {
-  // v10.4 (fix 1) — H-bridge per phase: left branch A (top, phase side) + C (bottom,
-  // neutral side), right branch B (top) + D (bottom); the CT sits on the H-link between
-  // the two mid-points. Each leg's units are in parallel → leg C = ΣC (unchanged).
-  // With the near-zero-impedance CT tying the mid-points, the link current is
-  //   I_bridge = ω·Vph·(C_A·C_D − C_B·C_C) / (C_A + C_B + C_C + C_D)
-  // (Thevenin of the two dividers). Zero exactly when C_A/C_C = C_B/C_D (bridge balanced).
-  // The old code used I_left − I_right (branch-current difference), which is 0 whenever
-  // both branches have the same series C — e.g. A30/B27/C27/D30 read 0 mA although the
-  // mid-points sit ~3.5 kV apart. NOT yet checked against an EGAT H-bridge sheet.
+  // v10.7 — EGAT field-sheet convention: LEFT string = A (top, phase side) + B (bottom,
+  // neutral side), RIGHT string = C (top) + D (bottom); the CT sits on the H-link between
+  // the two mid-points. The slots of a leg are SERIES positions (like Y-Y: a slot is one
+  // unit or one parallel pair entered as its combined value) → leg C = 1/Σ(1/Cᵢ).
+  // v10.4–v10.6 summed the slots (parallel), which read ~n² too high (field bank, 115 kV:
+  // 452 mA instead of 4.3 mA) and ranked swaps wrongly. With the CT tying the mid-points:
+  //   I_bridge = ω·Vph·|C_A·C_D − C_B·C_C| / (C_A + C_B + C_C + C_D)
+  // zero exactly when C_A/C_B = C_C/C_D — the field check "A/B = C/D". Verified against a
+  // full nodal solve of every unit (test Case 25). The field sheet compares ΣA/ΣB with ΣC/ΣD
+  // (sums); with equal slot counts top/top and bottom/bottom that is the same test to
+  // first order, so both are reported (sumRatioL / sumRatioR).
   const Vph = (systemKV * 1000) / Math.sqrt(3);                       // V
-  const uA = sumC(legA), uB = sumC(legB), uC = sumC(legC), uD = sumC(legD);   // µF
+  const serOf = leg => { const inv = leg.reduce((s, u) => s + (u.val > 0 ? 1 / u.val : 0), 0); return inv > 0 ? 1 / inv : 0; };
+  const uA = serOf(legA), uB = serOf(legB), uC = serOf(legC), uD = serOf(legD);   // µF (series)
+  const sA = sumC(legA), sB = sumC(legB), sC = sumC(legC), sD = sumC(legD);       // µF (ΣC, field sheet)
   const CA = uA * 1e-6, CB = uB * 1e-6, CC = uC * 1e-6, CD = uD * 1e-6;     // F
   const sum = CA + CB + CC + CD;
   const Iun = sum > 0 ? PI2F * Vph * (CA * CD - CB * CC) / sum : 0;   // A (signed)
   const In_mA = Math.abs(Iun) * 1000;
   // open-link mid-point voltages (what the bridge compares) and the tied mid-point
-  const VxL = (CA + CC) > 0 ? Vph * CA / (CA + CC) : 0;
-  const VxR = (CB + CD) > 0 ? Vph * CB / (CB + CD) : 0;
-  const Vx  = sum > 0 ? Vph * (CA + CB) / sum : 0;
-  // reactive power with the mid-points tied: (A∥B) in series with (C∥D)
-  const Ceq = sum > 0 ? (CA + CB) * (CC + CD) / sum : 0;
+  const VxL = (CA + CB) > 0 ? Vph * CA / (CA + CB) : 0;
+  const VxR = (CC + CD) > 0 ? Vph * CC / (CC + CD) : 0;
+  const Vx  = sum > 0 ? Vph * (CA + CC) / sum : 0;
+  // reactive power with the mid-points tied: (A∥C) in series with (B∥D)
+  const Ceq = sum > 0 ? (CA + CC) * (CB + CD) / sum : 0;
   const S_total = PI2F * Ceq;
   const Qt = (Vph * Vph * S_total) / 1e6;                             // Mvar
-  return { CA_top_uF: uA, CA_bot_uF: uC, CB_top_uF: uB, CB_bot_uF: uD, Vph, Iun, In_mA, VxL, VxR, Vx, Qt, S_total, Ceq_uF: Ceq * 1e6 };
+  return { CA_uF: uA, CB_uF: uB, CC_uF: uC, CD_uF: uD, sumA: sA, sumB: sB, sumC: sC, sumD: sD,
+    sumL: sA + sB, sumR: sC + sD, sumRatioL: sB > 0 ? sA / sB : 0, sumRatioR: sD > 0 ? sC / sD : 0,
+    Vph, Iun, In_mA, VxL, VxR, Vx, Qt, S_total, Ceq_uF: Ceq * 1e6 };
 }
 
 // v10.4 (fix 6): shared by ui.js (plan cards) and exporter.js (Excel "after" sheet).
@@ -395,14 +401,43 @@ function findHBridgeSwaps(units, locked, spare, kv, maxSteps) {
   };
   let cur = units.slice(), pool = (spare || []).slice(), acts = [];
   const moved = new Set();
+  // v10.7 — a "วัดแยก" pair is never moved as a whole (same rule as Y-Y): only its pieces —
+  // a piece is replaced by a spare (piece-replace) or swapped with a piece of another
+  // measured-separately pair (piece-swap). Each piece position changes at most once.
+  const isScis = u => u.measuredA != null && u.measuredB != null;
+  const pv = (u, pc) => pc === 'a' ? u.measuredA : u.measuredB;
+  const withPiece = (u, pc, v) => Object.assign({}, u, pc === 'a' ? { measuredA: v, val: v + u.measuredB } : { measuredB: v, val: u.measuredA + v });
   const states = [{ units: cur, acts: [], ino: ino(cur) }];
   for (let step = 0; step < (maxSteps || 12); step++) {
     let best = null;
     const curIno = states[states.length - 1].ino;
     for (let i = 0; i < cur.length; i++) {
-      const u = cur[i]; if (moved.has(u.id)) continue;
+      const u = cur[i];
+      if (isScis(u)) {
+        for (const pa of ['a', 'b']) {
+          if (moved.has(u.id + '.' + pa)) continue;
+          const va = pv(u, pa);
+          for (let j = i + 1; j < cur.length; j++) {          // piece ↔ piece of another pair
+            const w = cur[j]; if (!isScis(w)) continue;
+            for (const pb of ['a', 'b']) {
+              const vb = pv(w, pb); if (moved.has(w.id + '.' + pb) || va === vb) continue;
+              const t = cur.slice(); t[i] = withPiece(u, pa, vb); t[j] = withPiece(w, pb, va);
+              const v = ino(t);
+              if (!best || v < best.ino) best = { ino: v, units: t, act: { type: 'piece-swap', u1: u, p1: pa, v1: va, u2: w, p2: pb, v2: vb }, ids: [u.id + '.' + pa, w.id + '.' + pb] };
+            }
+          }
+          for (let k = 0; k < pool.length; k++) {               // piece ← spare
+            const sp = pool[k]; if (sp.val === va) continue;
+            const t = cur.slice(); t[i] = withPiece(u, pa, sp.val);
+            const v = ino(t);
+            if (!best || v < best.ino) best = { ino: v, units: t, act: { type: 'piece-replace', from: u, piece: pa, oldVal: va, to: sp, newPairVal: t[i].val }, ids: [u.id + '.' + pa, sp.id], k };
+          }
+        }
+        continue;
+      }
+      if (moved.has(u.id)) continue;
       for (let j = i + 1; j < cur.length; j++) {
-        const w = cur[j]; if (moved.has(w.id) || legOf(u) === legOf(w) || u.val === w.val) continue;
+        const w = cur[j]; if (isScis(w) || moved.has(w.id) || legOf(u) === legOf(w) || u.val === w.val) continue;
         const t = cur.slice();
         t[i] = Object.assign({}, w, { origin: u.origin }); t[j] = Object.assign({}, u, { origin: w.origin });
         const v = ino(t);
@@ -412,7 +447,7 @@ function findHBridgeSwaps(units, locked, spare, kv, maxSteps) {
         const sp = pool[k]; if (sp.val === u.val) continue;
         const t = cur.slice(); t[i] = Object.assign({}, sp, { origin: u.origin });
         const v = ino(t);
-        const type = (legOf(u) === 'A' || legOf(u) === 'C') ? 'replace-y1' : 'replace-y2';
+        const type = (legOf(u) === 'A' || legOf(u) === 'B') ? 'replace-y1' : 'replace-y2';
         if (!best || v < best.ino) best = { ino: v, units: t, act: { type, from: u, to: sp }, ids: [sp.id], k };
       }
     }
@@ -423,7 +458,7 @@ function findHBridgeSwaps(units, locked, spare, kv, maxSteps) {
     states.push({ units: cur, acts, ino: best.ino });
   }
   const fmt = (st, budget) => {
-    const isLeft = u => legOf(u) === 'A' || legOf(u) === 'C';
+    const isLeft = u => legOf(u) === 'A' || legOf(u) === 'B';   // v10.7: left string = A + B
     return { swapCount: budget, actualSwaps: st.acts.length, sparesUsed: countSparesUsed(st.acts),
       y1: st.units.filter(isLeft), y2: st.units.filter(u => !isLeft(u)), acts: st.acts,
       steps: st.acts.length ? st.acts.map(describeSwap) : ['ไม่มีการสับเปลี่ยนที่ลดกระแส bridge ได้'],
@@ -1131,23 +1166,16 @@ async function clientCalculate(payload) {
     const dT1=dF.filter(x=>!x.isLocked), dT2=dF.filter(x=>x.isLocked);
 
     function reassembleLegs(swappedLeft, swappedRight, useTier2) {
-      // After algo runs, items have original origin tags
-      const nA = swappedLeft.filter(x => (x.origin||'').startsWith('A'));
-      const nC = swappedLeft.filter(x => (x.origin||'').startsWith('C'));
-      const nB = swappedRight.filter(x => (x.origin||'').startsWith('B'));
-      const nD = swappedRight.filter(x => (x.origin||'').startsWith('D'));
-      const spareA = swappedLeft.filter(x => x.origin==='Spare').slice();
-      const spareB = swappedRight.filter(x => x.origin==='Spare').slice();
+      // findHBridgeSwaps re-tags every moved/replacing unit with its new leg, so group by tag
+      const all = [...swappedLeft, ...swappedRight];
+      const leg = L => all.filter(x => (x.origin||'').startsWith(L));
       // If using Tier 2 (locked items participated), don't re-add locked back
-      const lA = useTier2 ? [] : aT2;
-      const lB = useTier2 ? [] : bT2;
-      const lC = useTier2 ? [] : cT2;
-      const lD = useTier2 ? [] : dT2;
+      const lk = arr => useTier2 ? [] : arr;
       return {
-        finalA: [...nA, ...lA],
-        finalC: [...nC, ...lC, ...spareA],
-        finalB: [...nB, ...lB],
-        finalD: [...nD, ...lD, ...spareB]
+        finalA: [...leg('A'), ...lk(aT2)],
+        finalB: [...leg('B'), ...lk(bT2)],
+        finalC: [...leg('C'), ...lk(cT2)],
+        finalD: [...leg('D'), ...lk(dT2)]
       };
     }
 

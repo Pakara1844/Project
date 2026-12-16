@@ -499,22 +499,22 @@ function case23() {
   check(`every plan's I_no matches calcYYMetrics incl. locked units (max diff ${worst.toExponential(1)} mA)`, worst < 1e-6);
 }
 
-// Case 24 (v10.4, fixes 1–2) — H-bridge. The CT on the H-link reads
-// ω·Vph·|C_A·C_D − C_B·C_C| / ΣC: zero only when C_A/C_C = C_B/C_D. Swap plans must keep
+// Case 24 (v10.4, fixes 1–2; v10.7 labels) — H-bridge, left string A+B, right C+D. The CT
+// on the H-link reads ω·Vph·|C_A·C_D − C_B·C_C| / ΣC: zero only when A/B = C/D. Swap plans must keep
 // every unit in the bank (before v10.4 an exchanged unit vanished on reassembly).
 async function case24() {
   console.log('\nCase 24 — H-bridge: bridge-current formula + plans keep every unit');
   const hb = ctx.window._calcHBridgeMetrics, u = v => [{ val: v }];
-  const bal = hb(u(30), u(30), u(27), u(27), 115).In_mA;      // A/C = B/D → balanced
+  const bal = hb(u(30), u(30), u(27), u(27), 115).In_mA;      // A/B = C/D → balanced
   const unb = hb(u(30), u(27), u(27), u(30), 115).In_mA;      // same branch totals, crossed
   const want = 2 * Math.PI * 50 * (115000 / Math.sqrt(3)) * Math.abs(30 * 30 - 27 * 27) * 1e-6 / 114 * 1000;
-  check(`balanced bridge (A/C = B/D) reads 0 mA (got ${bal.toFixed(3)})`, bal < 1e-9);
+  check(`balanced bridge (A/B = C/D) reads 0 mA (got ${bal.toFixed(3)})`, bal < 1e-9);
   check(`crossed bridge A30 B27 C27 D30 reads ${want.toFixed(0)} mA, not 0 (got ${unb.toFixed(0)})`, Math.abs(unb - want) < 1e-6);
 
   const cc = vm.runInContext('clientCalculate', ctx);
   const mk = (o, arr) => arr.map((v, i) => ({ id: `${o}-${i + 1}`, val: v, origin: o, pos: i }));
   const legs = { a: mk('A', [30, 30, 30]), b: mk('B', [27, 27, 27]), c: mk('C', [27, 27, 27]), d: mk('D', [27, 27, 27]) };
-  const r = await cc({ topology: 'h-bridge', systemKV: 115, alarmMA: 50, legs, y1: [...legs.a, ...legs.c], y2: [...legs.b, ...legs.d],
+  const r = await cc({ topology: 'h-bridge', systemKV: 115, alarmMA: 50, legs, y1: [...legs.a, ...legs.b], y2: [...legs.c, ...legs.d],
     spare: spares([27]) });
   const plans = [...r.quickResult.swaps, r.fullResult];
   const count = (p, L) => [...p.y1Full, ...p.y2Full].filter(x => (x.origin || '')[0] === L).length;
@@ -525,9 +525,89 @@ async function case24() {
   check(`with 1 spare the bridge is brought below 50 mA (got ${best.Ino_mA.toFixed(2)})`, best.Ino_mA < 50);
 }
 
+// Case 25 (v10.7) — H-bridge legs are SERIES strings. (a) calcHBridgeMetrics must equal a
+// full nodal solve where every unit is its own branch (v10.4–v10.6 summed the slots → ~n² too
+// high). (b) Field sheet SNO-CAY?? phase B (18/03/64, 115 kV): A 11 slots, B 9, C/D = 2 units
+// in parallel per slot. The sheet checks ΣA/ΣB vs ΣC/ΣD: before 313.0/256.4 = 1.2207 vs
+// 626.3/511.8 = 1.2237; after (A-9 28.3→28.5, B-9 28.5→28.1) 1.2234 vs 1.2237, Δ 0.0003.
+function case25() {
+  console.log('\nCase 25 — H-bridge: series legs vs full circuit solve + field sheet A/B = C/D');
+  const hb = ctx.window._calcHBridgeMetrics, W = 2 * Math.PI * 50;
+  const mk = arr => arr.map(v => ({ val: v }));
+  function nodal(L, kv) {          // nodes 0 = line, 1 = neutral, 2 = tied mid-points, 3.. = inner
+    const V = kv * 1000 / Math.sqrt(3), br = []; let nodes = 3;
+    const chain = (a0, z, caps, leg) => { let a = a0; caps.forEach((c, i) => { const b = i === caps.length - 1 ? z : nodes++; br.push([a, b, c, leg]); a = b; }); };
+    chain(0, 2, L.A, 'A'); chain(2, 1, L.B, 'B'); chain(0, 2, L.C, 'C'); chain(2, 1, L.D, 'D');
+    const n = nodes - 2, Y = Array.from({ length: n }, () => Array(n).fill(0)), I = Array(n).fill(0), known = { 0: V, 1: 0 };
+    for (const [a, b, c] of br) { const y = W * c * 1e-6;
+      for (const [p, q] of [[a, b], [b, a]]) { if (p in known) continue; Y[p - 2][p - 2] += y; if (q in known) I[p - 2] += y * known[q]; else Y[p - 2][q - 2] -= y; } }
+    for (let i = 0; i < n; i++) for (let r = 0; r < n; r++) if (r !== i) { const k = Y[r][i] / Y[i][i]; for (let j = i; j < n; j++) Y[r][j] -= k * Y[i][j]; I[r] -= k * I[i]; }
+    const v = k => k in known ? known[k] : I[k - 2] / Y[k - 2][k - 2];
+    let iA = 0, iB = 0;            // CT current = what A brings into the mid-point minus what B takes away
+    for (const [a, b, c, leg] of br) { const y = W * c * 1e-6; if (leg === 'A' && b === 2) iA += y * (v(a) - v(b)); if (leg === 'B' && a === 2) iB += y * (v(a) - v(b)); }
+    return Math.abs(iA - iB) * 1000;
+  }
+  const banks = [
+    { A: [26, ...Array(9).fill(27)], B: Array(10).fill(27), C: Array(10).fill(27), D: Array(10).fill(27) },
+    { A: [27.1, 26.8, 27.3, 26.9, 27.0], B: [27.2, 26.7, 27.0, 27.1, 26.9], C: [26.9, 27.4, 27.0, 26.8, 27.1], D: [27.0, 27.0, 26.6, 27.3, 27.2] },
+  ];
+  banks.forEach((L, i) => {
+    const p = hb(mk(L.A), mk(L.B), mk(L.C), mk(L.D), 115).In_mA, q = nodal(L, 115);
+    check(`bank ${i + 1}: program ${p.toFixed(3)} mA = full circuit solve ${q.toFixed(3)} mA`, Math.abs(p - q) < 1e-6 * Math.max(1, q));
+  });
+  const A = [28.4, 28.4, 28.4, 28.6, 28.5, 28.5, 28.5, 28.4, 28.3, 28.5, 28.5];
+  const B = [28.4, 28.5, 28.5, 28.5, 28.5, 28.5, 28.5, 28.5, 28.5];
+  const C = [56.8, 56.9, 56.9, 57.0, 56.9, 56.9, 56.9, 57.0, 56.9, 57.0, 57.1];
+  const D = [56.9, 56.9, 56.9, 56.9, 56.7, 56.8, 56.9, 57.0, 56.8];
+  const before = hb(mk(A), mk(B), mk(C), mk(D), 115);
+  const A2 = A.slice(), B2 = B.slice(); A2[8] = 28.5; B2[8] = 28.1;
+  const after = hb(mk(A2), mk(B2), mk(C), mk(D), 115);
+  const r4 = x => Math.round(x * 1e4) / 1e4;
+  check(`field sheet before: ΣA/ΣB ${r4(before.sumRatioL)} = 1.2207, ΣC/ΣD ${r4(before.sumRatioR)} = 1.2237`, r4(before.sumRatioL) === 1.2207 && r4(before.sumRatioR) === 1.2237);
+  check(`field sheet after: ΣA/ΣB ${r4(after.sumRatioL)} = 1.2234, Δ ${r4(Math.abs(after.sumRatioL - after.sumRatioR))} = 0.0003`, r4(after.sumRatioL) === 1.2234 && r4(Math.abs(after.sumRatioL - after.sumRatioR)) === 0.0003);
+  check(`field swap cuts I_bridge ${before.In_mA.toFixed(1)} → ${after.In_mA.toFixed(1)} mA (series model, < 10 mA)`, after.In_mA < 10 && before.In_mA > 40);
+}
+
+// Case 26 (v10.7) — H-bridge "วัดแยก" pair (same rules as Y-Y): the pair counts as ONE series
+// slot (va + vb), is never moved whole — only its pieces (piece-replace / piece-swap, each
+// piece position once) — and while any pair is measured separately the grouped (ต่อขนาน, not
+// วัดแยก) slots are never touched. Field sheet SNO-CAY phase B, D-20 = 28.4 + 28.4.
+async function case26() {
+  console.log('\nCase 26 — H-bridge: measured-separately pair moves by piece only');
+  const cc = vm.runInContext('clientCalculate', ctx);
+  const mk = (o, arr, lock) => arr.map((v, i) => Array.isArray(v)
+    ? { id: `${o}-${i + 1}`, val: v[0] + v[1], origin: o, pos: i, isLocked: false, isSplit: true, measuredA: v[0], measuredB: v[1] }
+    : { id: `${o}-${i + 1}`, val: v, origin: o, pos: i, isLocked: !!lock });
+  const A = [28.4, 28.4, 28.4, 28.6, 28.5, 28.5, 28.5, 28.4, 28.3, 28.5, 28.5];
+  const B = [28.4, 28.5, 28.5, 28.5, 28.5, 28.5, 28.5, 28.5, 28.5];
+  const C = [56.8, 56.9, 56.9, 57.0, 56.9, 56.9, 56.9, 57.0, 56.9, 57.0, 57.1];
+  const Dg = [56.9, 56.9, 56.9, 56.9, 56.7, 56.8, 56.9, 57.0];
+  const run = async (D, sp) => {
+    const legs = { a: mk('A', A), b: mk('B', B), c: mk('C', C, true), d: mk('D', D, true) };
+    return cc({ topology: 'h-bridge', systemKV: 115, alarmMA: 50, legs, y1: [...legs.a, ...legs.b], y2: [...legs.c, ...legs.d], spare: spares(sp) });
+  };
+  const split = await run([...Dg, [28.4, 28.4]], []), whole = await run([...Dg, 56.8], []);
+  check(`D-20 วัดแยก 28.4+28.4 reads the same I_bridge as one 56.8 slot (${split.engBefore.In_mA.toFixed(2)} mA)`,
+    Math.abs(split.engBefore.In_mA - whole.engBefore.In_mA) < 1e-9);
+  const low = await run([...Dg, [27.4, 28.4]], [28.5, 28.1]);
+  const plans = [split, low].flatMap(r => [...r.quickResult.swaps, r.fullResult]);
+  const acts = plans.flatMap(p => p.acts);
+  const isPair = u => u && u.measuredA != null;
+  check('no plan moves a measured-separately pair whole', !acts.some(a => (a.type === 'exchange' || /^replace/.test(a.type)) && (isPair(a.from) || isPair(a.to))));
+  check('grouped C/D slots are never touched while a pair is measured separately',
+    !acts.some(a => [a.from, a.to, a.u1, a.u2].some(u => u && u.isLocked)));
+  const keys = p => p.acts.flatMap(a => a.type === 'piece-replace' ? [a.from.id + '.' + a.piece] : a.type === 'piece-swap' ? [a.u1.id + '.' + a.p1, a.u2.id + '.' + a.p2] : []);
+  check('each piece position changes at most once', plans.every(p => new Set(keys(p)).size === keys(p).length));
+  const best = low.fullResult;
+  check(`low piece D-9.a 27.4 is replaced by a spare (${best.steps[0]})`, best.acts.some(a => a.type === 'piece-replace' && a.from.id === 'D-9' && a.piece === 'a'));
+  check(`…and the bridge passes (${low.engBefore.In_mA.toFixed(1)} → ${best.Ino_mA.toFixed(2)} mA < 50)`, best.Ino_mA < 50);
+}
+
 (async () => {
   case23();
   await case24();
+  case25();
+  await case26();
   await case14();
   await case1516();
   await case171819();
